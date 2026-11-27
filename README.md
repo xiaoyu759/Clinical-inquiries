@@ -100,9 +100,11 @@ flowchart LR
 
 ```bash
 cp .env.example .env
-# 至少填三处：MEDQ_MYSQL__PASSWORD、MEDQ_LLM__CHAT__API_KEY、MEDQ_LLM__FAST__API_KEY
-# （容器 MySQL 的密码由 MYSQL_ROOT_PASSWORD 决定，两处保持一致）
 ```
+
+必填四项：`MYSQL_ROOT_PASSWORD`、`MEDQ_MYSQL__PASSWORD`（**两者同值**，前者初始化容器 root，
+后者是应用连库用的）、`MEDQ_LLM__CHAT__API_KEY`、`MEDQ_LLM__FAST__API_KEY`。
+未设置 `MYSQL_ROOT_PASSWORD` 时 `docker compose up` 会直接报错退出，不会起一个弱口令实例。```
 
 **2. 拉起基础服务**
 
