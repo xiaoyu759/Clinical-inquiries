@@ -105,7 +105,7 @@ finally:
 | 单元 | 口径校验 27 项、SQL 安全、上下文构建、SSE 帧解析、状态 reducer |
 | 契约 | `docker/mysql/init/*.sql` 与 ORM 逐列比对（DDL 漂移会被测试抓住）、索引 payload 字段 |
 | 集成 | 真实 MySQL / Qdrant / ES 的读写、图端到端跑通 |
-| 端到端 | Puppeteer 33 项断言，覆盖进度态→图表→折叠→口径面板无 SQL→历史→主题→告警→空结果→中止 |
+| 端到端 | Puppeteer 30 项断言，覆盖进度态→图表→折叠→口径面板无 SQL→历史→主题→告警→空结果→中止 |
 
 **可观测性**：`ContextVar` 注入 `request_id`，日志、SSE 帧、响应头 `X-Request-ID`、审计表四者同源，一次问数可从任一入口串起来。日志做过降噪——把 `sqlalchemy.connectors.asyncio` 压到 ERROR，它原本在 WARNING 级别打印**整条 SQL**，既刷屏又泄露数据范围。
 

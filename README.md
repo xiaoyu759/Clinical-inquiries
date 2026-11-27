@@ -184,7 +184,7 @@ curl -sN -X POST http://127.0.0.1:8010/api/v1/query \
 | 后端测试 | `pytest` 393 passed（单元 / 契约 / 真实依赖集成分层） |
 | 静态检查 | `ruff check .` 全绿（E/F/W/I/UP/B/ASYNC/RUF） |
 | 前端构建 | `npm run build` 通过（gzip ≈ 83 KB） |
-| 端到端 | `npm run test:e2e` 33 项断言，覆盖进度态→图表→折叠→口径面板→历史→主题→告警→空结果→中止 |
+| 端到端 | `npm run test:e2e` 30 项断言，覆盖进度态→图表→折叠→口径面板→历史→主题→告警→空结果→中止 |
 
 ## 已知边界
 
