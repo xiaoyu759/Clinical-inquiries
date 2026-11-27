@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>临床问数</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232C6B7F'/%3E%3Cpath d='M5 17h5l3-8 4 15 3-10 2 4h5' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <!-- 首帧前定主题，避免深浅色闪一下 -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('medq-theme')
+          var forced = new URLSearchParams(location.search).get('theme')
+          var theme =
+            forced === 'dark' || forced === 'light'
+              ? forced
+              : saved === 'dark'
+                ? 'dark'
+                : 'light'
+          document.documentElement.setAttribute('data-theme', theme)
+        } catch (e) {
+          /* 隐私模式下忽略 */
+        }
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# 虚拟环境（uv 默认 .venv，禁止提交）
+.venv/
+venv/
+env/
+
+# 构建产物 / 缓存
+build/
+dist/
+*.egg-info/
+.eggs/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- 凭据与运行时数据 -----------------------------------------------------
+# 真实口令、API Key 只放 .env，仓库只保留模板
+.env
+.env.*
+!.env.example
+logs/
+*.log
+
+# --- 本地数据 / 临时文件 --------------------------------------------------
+data/
+tmp/
+*.sqlite3
+*.db
+
+# --- 模型权重（约 1.3 GB，按 README 的 huggingface-cli 命令本地下载）-------
+docker/models/
+
+# --- 测试产物 / 本地工具数据 ---------------------------------------------
+frontend/e2e/shots/
+.workbuddy/
+
+# --- 前端 -----------------------------------------------------------------
+node_modules/
+frontend/dist/
+frontend/.vite/
+pnpm-debug.log*
+
+# --- IDE / 系统 -----------------------------------------------------------
+.idea/
+.vscode/
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

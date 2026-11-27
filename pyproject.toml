@@ -1,0 +1,54 @@
+[project]
+name = "medical-query-agent"
+version = "0.1.0"
+description = "医数通 · 医疗运营自助问数平台（FastAPI + LangGraph + 混合检索）"
+readme = "docs/README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "langgraph>=0.2.0",
+    "langchain-openai>=0.2.0",
+    "qdrant-client>=1.12.0",
+    "elasticsearch[async]>=8.15.0,<9.0.0",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "asyncmy>=0.2.9",
+    # MySQL 8 默认 caching_sha2_password 认证需要 cryptography，缺失会在 ping 时报
+    # "cryptography package is required for sha256_password or caching_sha2_password"
+    "cryptography>=42.0.0",
+    "loguru>=0.7.2",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.4.0",
+    "pyyaml>=6.0.1",
+    "httpx>=0.27.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6.0",
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[tool.uv]
+# 应用而非可安装库：uv 只装依赖，不构建/安装本项目自身
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "RUF"]
+# 中文注释/文档字符串中的全角标点属正常写作，非拼写错误
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"

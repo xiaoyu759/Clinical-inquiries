@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>临床问数 · 自助问数（轻盈版静态稿）</title>
+<!--
+  ============================================================================
+  静态风格稿 v2「轻盈版」· 仅用于视觉确认，未接入后端
+  设计目标：面向业务人员的自助问数，不是开发者调试台
+    · 居中单栏对话流：提问右侧深色气泡，回答左侧无边框白卡
+    · 回答只留「一句话结论 + 核心数字 + 条形图」，明细与 SQL 收进折叠
+    · 告警、空态、加载全部大白话，不出现字段名与事件名
+  单文件、零外部依赖，双击即可预览；?theme=dark 直接看深色
+  ============================================================================
+-->
+<style>
+/* ==========================================================================
+   1. 设计令牌 —— 换色只改这一段
+   ========================================================================== */
+:root {
+  color-scheme: light;
+
+  --canvas: #F7F7F5;          /* 画布：极浅暖灰，不刺眼 */
+  --card: #FFFFFF;
+  --surface-2: #F3F4F2;       /* 空态、代码块底色 */
+
+  --ink: #171C1F;
+  --ink-2: #4C5860;
+  --ink-3: #78848C;
+  --ink-4: #98A3AA;
+
+  --line: #E8E8E3;
+  --line-2: #F0F0EC;
+
+  --accent: #2C6B7F;          /* 主色：沉静医疗蓝绿 */
+  --accent-2: #3E8397;
+  --accent-wash: #EDF4F6;
+
+  --bubble: #1E2A31;          /* 用户气泡：深墨，不用纯黑 */
+  --bubble-ink: #F4F8F9;
+
+  --warn: #8E5F17;
+  --warn-ink: #6E4A11;
+  --warn-bg: #FBF3E4;
+
+  --ok: #3D7A55;
+
+  --shadow-card: 0 1px 2px rgba(23, 28, 31, .04), 0 10px 28px -20px rgba(23, 28, 31, .30);
+  --shadow-pop: 0 2px 6px rgba(23, 28, 31, .06), 0 24px 48px -24px rgba(23, 28, 31, .30);
+  --shadow-box: 0 1px 2px rgba(23, 28, 31, .05), 0 10px 24px -16px rgba(23, 28, 31, .22);
+
+  --r-card: 16px;
+  --r-box: 18px;
+
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --col: 760px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #0D1215;
+  --card: #151D22;
+  --surface-2: #101A1E;
+
+  --ink: #E9EEF1;
+  --ink-2: #AEBAC1;
+  --ink-3: #839098;
+  --ink-4: #6C7A82;
+
+  --line: #243035;
+  --line-2: #1C272C;
+
+  --accent: #6FB2C4;
+  --accent-2: #8FC8D7;
+  --accent-wash: rgba(111, 178, 196, .12);
+
+  --bubble: #2C3A42;
+  --bubble-ink: #EFF4F6;
+
+  --warn: #E0B675;
+  --warn-ink: #EAC68D;
+  --warn-bg: rgba(224, 174, 99, .10);
+
+  --ok: #7DBD94;
+
+  --shadow-card: 0 1px 0 rgba(0, 0, 0, .3);
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, .5), 0 28px 56px -24px rgba(0, 0, 0, .75);
+  --shadow-box: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 28px -18px rgba(0, 0, 0, .7);
+}
+
+/* ==========================================================================
+   2. 基础
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.68;
+  letter-spacing: .008em;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, figure, dl, dd, dt { margin: 0; }
+
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+
+[hidden] { display: none !important; }
+
+code, pre, .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+::selection { background: var(--accent-wash); color: var(--ink); }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ==========================================================================
+   3. 骨架
+   ========================================================================== */
+.shell {
+  position: relative;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 顶栏（与正文同宽，视觉上一条竖轴） ---------- */
+.topbar {
+  flex: none;
+  position: relative;
+  z-index: 20;
+  border-bottom: 1px solid var(--line-2);
+  background: color-mix(in srgb, var(--canvas) 86%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.topbar-in {
+  max-width: var(--col);
+  margin: 0 auto;
+  height: 62px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand { display: flex; align-items: center; gap: 9px; }
+
+.brand-mark {
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  flex: none;
+}
+
+[data-theme="dark"] .brand-mark { background: var(--accent); color: #0A1013; }
+
+.brand-mark svg { display: block; }
+
+.brand-name {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent);
+}
+
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--ink-2);
+  font-size: 13px;
+  transition: background .16s, color .16s;
+}
+
+.ghost-btn:hover { background: var(--line-2); color: var(--ink); }
+
+.icon-btn {
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border-radius: 9px;
+  color: var(--ink-2);
+  transition: background .16s, color .16s;
+}
+
+.icon-btn:hover { background: var(--line-2); color: var(--ink); }
+
+/* ---------- 对话滚动区 ---------- */
+.thread {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  /* 两侧等宽留槽：滚动条出现时正文仍与顶栏、输入框同一条竖轴 */
+  scrollbar-gutter: stable both-edges;
+}
+
+.thread-in {
+  max-width: var(--col);
+  margin: 0 auto;
+  padding: 26px 28px 8px;
+}
+
+.date-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 22px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  letter-spacing: .08em;
+}
+
+.date-chip::before,
+.date-chip::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line-2);
+}
+
+/* ==========================================================================
+   4. 消息：用户气泡 / AI 卡片
+   ========================================================================== */
+.msg { margin-bottom: 18px; }
+
+.msg-user { display: flex; justify-content: flex-end; }
+
+.msg-user .bubble {
+  max-width: 78%;
+  padding: 11px 17px;
+  border-radius: var(--r-card) var(--r-card) 6px var(--r-card);
+  background: var(--bubble);
+  color: var(--bubble-ink);
+  font-size: 15px;
+  line-height: 1.6;
+  box-shadow: 0 1px 2px rgba(23, 28, 31, .08);
+}
+
+.msg-user .bubble p { margin: 0; }
+
+.msg-ai .card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  padding: 24px 26px 20px;
+}
+
+[data-theme="dark"] .msg-ai .card { box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line); }
+
+/* 结论：全文最大权重，只有一句 */
+.lede {
+  font-size: 17px;
+  line-height: 1.62;
+  color: var(--ink);
+  letter-spacing: .01em;
+}
+
+.lede strong { font-weight: 600; color: var(--ink); }
+
+.lede .hl {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -.5em 0 var(--accent-wash);
+}
+
+/* ---------- 核心数字 ---------- */
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 18px 0 4px;
+}
+
+.kpi {
+  flex: 1 1 0;
+  min-width: 96px;
+  padding: 2px 16px;
+  border-left: 1px solid var(--line);
+}
+
+.kpi:first-child { padding-left: 0; border-left: 0; }
+
+.kpi-label {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  letter-spacing: .02em;
+  margin-bottom: 3px;
+}
+
+.kpi-value {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+.kpi-value .unit { font-size: 12.5px; font-weight: 500; color: var(--ink-3); margin-left: 3px; }
+
+.kpi-value.up { color: var(--accent); }
+
+/* ---------- 条形图 ---------- */
+.viz { margin: 22px 0 4px; }
+
+.viz-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.viz-title { font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+
+.viz-note { font-size: 11.5px; color: var(--ink-4); white-space: nowrap; }
+
+.bars { display: grid; gap: 9px; }
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 12px;
+}
+
+.bar-k {
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-track {
+  position: relative;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+
+.bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w);
+  border-radius: 5px;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: grow .85s var(--ease) both;
+  animation-delay: var(--d, 0ms);
+}
+
+.bar-row:first-child .bar-fill { background: var(--accent); }
+.bar-row:not(:first-child) .bar-fill { background: var(--accent-2); opacity: .82; }
+
+.bar-v {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ==========================================================================
+   5. 折叠入口与面板
+   ========================================================================== */
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.act {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 13px;
+  transition: background .16s, border-color .16s, color .16s;
+}
+
+.act:hover { background: var(--accent-wash); border-color: transparent; color: var(--accent); }
+
+.act svg { flex: none; transition: transform .22s var(--ease); }
+
+.act[aria-expanded="true"] { background: var(--accent-wash); border-color: transparent; color: var(--accent); }
+
+.act[aria-expanded="true"] svg { transform: rotate(45deg); }
+
+.panel {
+  margin-top: 14px;
+  animation: panelIn .26s var(--ease) both;
+}
+
+@keyframes panelIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px 9px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.panel-head .ghost-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-3);
+  padding: 3px 7px;
+  border-radius: 7px;
+  transition: background .16s, color .16s;
+}
+
+.panel-head .ghost-mini:hover { background: var(--line-2); color: var(--ink); }
+
+/* 明细表：无外框，只有表头一条发丝线 */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+table.data th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: .04em;
+  color: var(--ink-3);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+table.data td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-2);
+}
+
+table.data tr:last-child td { border-bottom: 0; }
+
+table.data .num {
+  font-family: var(--font-sans);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+table.data th.num { width: 1%; white-space: nowrap; padding-left: 26px; }
+
+table.data tbody tr:hover td { background: color-mix(in srgb, var(--accent-wash) 60%, transparent); }
+
+table.data td:first-child { color: var(--ink); }
+
+/* SQL 面板 */
+pre.sql {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border-radius: 12px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.85;
+  color: var(--ink-2);
+  tab-size: 2;
+}
+
+pre.sql .k { color: var(--accent); font-weight: 600; }
+pre.sql .f { color: var(--ink); }
+pre.sql .s { color: var(--warn); }
+pre.sql .n { color: var(--accent-2); }
+
+/* ==========================================================================
+   6. 告警 / 空态 / 加载
+   ========================================================================== */
+.alert {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.alert svg { flex: none; margin-top: 2px; color: var(--warn); }
+
+.alert p { margin: 0; }
+
+.alert .calm { display: block; margin-top: 3px; color: color-mix(in srgb, var(--warn-ink) 78%, var(--ink-3)); font-size: 12.5px; }
+
+.empty {
+  margin-top: 12px;
+  padding: 26px 18px 22px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.empty p { color: var(--ink-2); font-size: 14px; }
+
+.empty .empty-act {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--accent);
+  padding: 4px 10px;
+  border-radius: 8px;
+  transition: background .16s;
+}
+
+.empty .empty-act:hover { background: var(--accent-wash); }
+
+/* 加载：只有一句话和三个点，不暴露步骤 */
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 2px;
+  color: var(--ink-3);
+  font-size: 14.5px;
+}
+
+.dots { display: inline-flex; gap: 3px; }
+
+.dots i {
+  width: 4px; height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: blink 1.2s infinite ease-in-out;
+}
+
+.dots i:nth-child(2) { animation-delay: .16s; }
+.dots i:nth-child(3) { animation-delay: .32s; }
+
+@keyframes blink {
+  0%, 80%, 100% { opacity: .25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
+.shimmer {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.shimmer span {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--line-2) 0%, var(--line) 40%, var(--line-2) 80%);
+  background-size: 220% 100%;
+  animation: sweep 1.6s linear infinite;
+}
+
+.shimmer span:nth-child(1) { width: 92%; }
+.shimmer span:nth-child(2) { width: 68%; }
+
+@keyframes sweep { from { background-position: 120% 0; } to { background-position: -60% 0; } }
+
+/* ==========================================================================
+   7. 输入区
+   ========================================================================== */
+.composer {
+  flex: none;
+  position: relative;
+  padding: 30px 0 16px;
+  background: var(--canvas);
+}
+
+/* 正文在输入区上方渐隐，避免气泡被硬切一刀 */
+.composer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 64px;
+  background: linear-gradient(to bottom, transparent, var(--canvas) 74%);
+  pointer-events: none;
+}
+
+.composer-in { max-width: var(--col); margin: 0 auto; padding: 0 28px; }
+
+.suggests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 2px 10px;
+}
+
+.suggest {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  background: transparent;
+  transition: color .16s, border-color .16s, background .16s;
+  white-space: nowrap;
+}
+
+.suggest:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--accent-wash); }
+
+.box {
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-box);
+  box-shadow: var(--shadow-box);
+  padding: 6px 6px 8px 16px;
+  transition: border-color .18s, box-shadow .18s;
+}
+
+.box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: var(--shadow-box), 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.box textarea {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  max-height: 176px;
+  padding: 9px 8px 4px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+}
+
+.box textarea::placeholder { color: var(--ink-4); }
+
+.box-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 2px;
+}
+
+.hint { font-size: 11.5px; color: var(--ink-4); }
+
+.hint kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  color: var(--ink-3);
+  background: var(--surface-2);
+}
+
+.send {
+  flex: none;
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: var(--bubble);
+  color: var(--bubble-ink);
+  transition: transform .16s var(--ease), opacity .16s;
+}
+
+.send:hover { transform: translateY(-1px); }
+.send:active { transform: none; }
+
+[data-theme="dark"] .send { background: var(--accent); color: #0A1013; }
+
+.footnote {
+  margin-top: 9px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink-4);
+}
+
+/* ==========================================================================
+   8. 历史下拉
+   ========================================================================== */
+.history-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: max(28px, calc((100vw - var(--col)) / 2 + 28px));
+  z-index: 30;
+  width: 292px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  animation: panelIn .18s var(--ease) both;
+}
+
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 9px 8px;
+  font-size: 11.5px;
+  color: var(--ink-4);
+  letter-spacing: .04em;
+}
+
+.history-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-2);
+  transition: background .14s;
+}
+
+.history-item:hover { background: var(--accent-wash); color: var(--ink); }
+
+.history-item .q {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-item .t { font-size: 11.5px; color: var(--ink-4); flex: none; }
+
+/* ==========================================================================
+   9. 动效与响应
+   ========================================================================== */
+.rise { animation: rise .55s var(--ease) both; animation-delay: var(--d, 0ms); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 720px) {
+  .topbar-in { padding: 0 16px; height: 56px; }
+  .thread-in { padding: 18px 16px 6px; }
+  .composer { padding: 22px 0 12px; }
+  .composer-in { padding: 0 16px; }
+  .msg-ai .card { padding: 18px 16px 16px; }
+  .msg-user .bubble { max-width: 88%; }
+  .bar-row { grid-template-columns: 74px minmax(0, 1fr) 46px; gap: 9px; }
+  .bar-k { font-size: 12.5px; }
+  .hint { display: none; }
+  .history-pop { right: 12px; left: 12px; width: auto; }
+  .status span:last-child { display: none; }
+  .ghost-btn .label { display: none; }
+  .ghost-btn { padding: 0 8px; }
+}
+
+@media (max-width: 560px) {
+  /* 窄屏只留状态点，去掉容易误读的小胶囊 */
+  .status { background: none; padding: 0; margin-left: 2px; }
+  .suggest:nth-child(3) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+  .rise, .panel, .bar-fill { opacity: 1 !important; transform: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- ===================== 顶栏 ===================== -->
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <path d="M1.6 8.4h2.6l1.5-4.2 2 8 1.7-5.4 1.2 2.2h2.8"
+                  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <h1 class="brand-name">临床问数</h1>
+        <span class="status" title="数据服务运行正常">
+          <i class="status-dot" aria-hidden="true"></i>
+          <span>数据已连接</span>
+        </span>
+      </div>
+
+      <div class="topbar-right">
+        <button class="ghost-btn" id="historyBtn" aria-expanded="false" aria-controls="historyPop">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.9" stroke="currentColor" stroke-width="1.3" />
+            <path d="M8 4.8V8l2.2 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="label">历史记录</span>
+        </button>
+
+        <button class="icon-btn" id="themeBtn" aria-label="切换深色模式" title="切换深色模式">
+          <svg id="iconSun" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.3" />
+            <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M12.7 3.3l-1.1 1.1M4.4 11.6l-1.1 1.1"
+                  stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          </svg>
+          <svg id="iconMoon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" hidden>
+            <path d="M13.4 9.8A5.8 5.8 0 0 1 6.2 2.6a5.8 5.8 0 1 0 7.2 7.2Z"
+                  stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 历史记录 -->
+    <div class="history-pop" id="historyPop" hidden role="dialog" aria-label="历史记录">
+      <div class="history-head"><span>最近提问</span><span>今天</span></div>
+      <button class="history-item" type="button"><span class="q">统计上个月各科室门诊量</span><span class="t">16:04</span></button>
+      <button class="history-item" type="button"><span class="q">统计心电图室上个月的门诊量</span><span class="t">15:41</span></button>
+      <button class="history-item" type="button"><span class="q">近 30 天住院人次与平均住院日</span><span class="t">14:22</span></button>
+      <button class="history-item" type="button"><span class="q">门诊收入按科室排名前十</span><span class="t">11:08</span></button>
+      <button class="history-item" type="button"><span class="q">上周各渠道预约取消率</span><span class="t">昨天</span></button>
+    </div>
+  </header>
+
+  <!-- ===================== 对话 ===================== -->
+  <main class="thread" id="thread">
+    <div class="thread-in">
+
+      <div class="date-chip rise" style="--d:40ms">今天</div>
+
+      <!-- ===== 提问 1 ===== -->
+      <article class="msg msg-user rise" style="--d:90ms">
+        <div class="bubble"><p>统计上个月各科室门诊量，按人次降序</p></div>
+      </article>
+
+      <!-- ===== 回答 1：完整成功态 ===== -->
+      <article class="msg msg-ai rise" style="--d:150ms">
+        <div class="card">
+
+          <p class="lede">
+            上个月门诊共 <span class="hl">3,842 人次</span>，较上月增长 4.2%，心血管内科占三分之一。
+          </p>
+
+          <div class="kpis">
+            <div class="kpi">
+              <span class="kpi-label">覆盖科室</span>
+              <div class="kpi-value">6<span class="unit">个</span></div>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">较上月</span>
+              <div class="kpi-value up">+4.2%</div>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">日均门诊</span>
+              <div class="kpi-value">128<span class="unit">人次</span></div>
+            </div>
+          </div>
+
+          <figure class="viz">
+            <figcaption class="viz-head">
+              <span class="viz-title">各科室门诊量</span>
+              <span class="viz-note">2026 年 11 月 · 单位：人次</span>
+            </figcaption>
+
+            <div class="bars">
+              <div class="bar-row">
+                <span class="bar-k">心血管内科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:100%; --d:220ms"></span></span>
+                <span class="bar-v">1,246</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-k">呼吸内科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:71.6%; --d:290ms"></span></span>
+                <span class="bar-v">892</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-k">消化内科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:60%; --d:360ms"></span></span>
+                <span class="bar-v">748</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-k">儿科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:41.1%; --d:430ms"></span></span>
+                <span class="bar-v">512</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-k">骨科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:23%; --d:500ms"></span></span>
+                <span class="bar-v">286</span>
+              </div>
+              <div class="bar-row">
+                <span class="bar-k">内分泌科</span>
+                <span class="bar-track"><span class="bar-fill" style="--w:12.7%; --d:570ms"></span></span>
+                <span class="bar-v">158</span>
+              </div>
+            </div>
+          </figure>
+
+          <div class="acts">
+            <button class="act" type="button" data-toggle="panelRows" aria-expanded="false" aria-controls="panelRows">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M6 1.6v8.8M1.6 6h8.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <span class="act-label">查看明细数据</span>
+            </button>
+            <button class="act" type="button" data-toggle="panelSql" aria-expanded="false" aria-controls="panelSql">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M6 1.6v8.8M1.6 6h8.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <span class="act-label">查看 SQL</span>
+            </button>
+          </div>
+
+          <!-- 明细数据（默认折叠） -->
+          <div class="panel" id="panelRows" hidden>
+            <div class="panel-head">
+              <span>6 个科室 · 按门诊量降序</span>
+              <button class="ghost-mini" type="button">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M6 1.8v6M3.4 5.6 6 8.2l2.6-2.6M1.8 10.4h8.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                导出表格
+              </button>
+            </div>
+            <div class="table-scroll">
+              <table class="data">
+                <caption class="sr-only">各科室门诊量与占比</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">科室</th>
+                    <th scope="col" class="num">门诊量</th>
+                    <th scope="col" class="num">占比</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>心血管内科</td><td class="num">1,246</td><td class="num">32.4%</td></tr>
+                  <tr><td>呼吸内科</td><td class="num">892</td><td class="num">23.2%</td></tr>
+                  <tr><td>消化内科</td><td class="num">748</td><td class="num">19.5%</td></tr>
+                  <tr><td>儿科</td><td class="num">512</td><td class="num">13.3%</td></tr>
+                  <tr><td>骨科</td><td class="num">286</td><td class="num">7.4%</td></tr>
+                  <tr><td>内分泌科</td><td class="num">158</td><td class="num">4.1%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SQL（默认折叠） -->
+          <div class="panel" id="panelSql" hidden>
+            <div class="panel-head">
+              <span>本次查询使用的语句</span>
+              <button class="ghost-mini" type="button" data-copy="sql1">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <rect x="1.4" y="1.4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M4.6 10.2h5.4V4.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />
+                </svg>
+                复制
+              </button>
+            </div>
+            <pre class="sql"><code id="sql1">SELECT dept_name                AS 科室,
+       COUNT(DISTINCT visit_id) AS 门诊量
+FROM dwd_outpatient_visit
+WHERE visit_date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01')
+  AND visit_date <  DATE_FORMAT(CURDATE(), '%Y-%m-01')
+GROUP BY dept_name
+ORDER BY 门诊量 DESC
+LIMIT 1000;</code></pre>
+          </div>
+
+        </div>
+      </article>
+
+      <!-- ===== 提问 2 ===== -->
+      <article class="msg msg-user rise" style="--d:220ms">
+        <div class="bubble"><p>统计心电图室上个月的门诊量</p></div>
+      </article>
+
+      <!-- ===== 回答 2：告警 + 空结果 ===== -->
+      <article class="msg msg-ai rise" style="--d:280ms">
+        <div class="card">
+
+          <p class="lede">上月「心电图室」没有匹配到任何门诊记录。</p>
+
+          <div class="alert" role="status">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2.2 14.4 13.4H1.6L8 2.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+              <path d="M8 6.2v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              <circle cx="8" cy="11.5" r=".8" fill="currentColor" />
+            </svg>
+            <p>
+              知识库中未找到「心电图室」，已按「心电」模糊匹配，结果可能不准确。
+              <span class="calm">如果该科室确实存在，可能是名称与系统记录不一致，建议核对后再使用。</span>
+            </p>
+          </div>
+
+          <div class="empty">
+            <p>没有查询到相关数据，请尝试放宽查询条件。</p>
+            <button class="empty-act" type="button">放宽到近 3 个月</button>
+          </div>
+
+          <div class="acts">
+            <button class="act" type="button" data-toggle="panelSql2" aria-expanded="false" aria-controls="panelSql2">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M6 1.6v8.8M1.6 6h8.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <span class="act-label">查看 SQL</span>
+            </button>
+          </div>
+
+          <div class="panel" id="panelSql2" hidden>
+            <div class="panel-head">
+              <span>本次查询使用的语句</span>
+              <button class="ghost-mini" type="button" data-copy="sql2">
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <rect x="1.4" y="1.4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M4.6 10.2h5.4V4.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />
+                </svg>
+                复制
+              </button>
+            </div>
+            <pre class="sql"><code id="sql2">SELECT dept_name                AS 科室,
+       COUNT(DISTINCT visit_id) AS 门诊量
+FROM dwd_outpatient_visit
+WHERE dept_name LIKE '%心电%'
+  AND visit_date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01')
+  AND visit_date <  DATE_FORMAT(CURDATE(), '%Y-%m-01')
+GROUP BY dept_name
+LIMIT 1000;</code></pre>
+          </div>
+
+        </div>
+      </article>
+
+      <!-- ===== 提问 3 + 加载中 ===== -->
+      <article class="msg msg-user rise" style="--d:340ms">
+        <div class="bubble"><p>按科室拆分上周的门诊量</p></div>
+      </article>
+
+      <article class="msg msg-ai rise" style="--d:390ms">
+        <div class="card">
+          <div class="loading" role="status" aria-live="polite">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            正在检索与生成
+          </div>
+          <div class="shimmer" aria-hidden="true"><span></span><span></span></div>
+        </div>
+      </article>
+
+    </div>
+  </main>
+
+  <!-- ===================== 输入区 ===================== -->
+  <div class="composer">
+    <div class="composer-in">
+
+      <div class="suggests">
+        <button class="suggest" type="button">上月各科室门诊量</button>
+        <button class="suggest" type="button">心电图室上月门诊量</button>
+        <button class="suggest" type="button">近 30 天平均住院日</button>
+      </div>
+
+      <form class="box" id="askForm" onsubmit="return false;">
+        <label class="sr-only" for="askInput">提问</label>
+        <textarea id="askInput" rows="1" placeholder="想问什么？例如：上个月各科室门诊量"></textarea>
+        <div class="box-foot">
+          <span class="hint"><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
+          <button class="send" type="submit" aria-label="发送">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 13V3.4M3.8 7.4 8 3.2l4.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </form>
+
+      <p class="footnote">回答由 AI 生成，涉及经营决策的关键数据请复核。</p>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ==========================================================================
+   交互：主题 / 历史 / 折叠 / 复制 / 输入框自适应
+   静态稿不接后端，完整 React 版会把这里拆成 hooks
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var root = document.documentElement;
+
+  /* ---------- 1. 主题 ---------- */
+  var themeBtn = document.getElementById("themeBtn");
+  var iconSun = document.getElementById("iconSun");
+  var iconMoon = document.getElementById("iconMoon");
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    var dark = theme === "dark";
+    // SVGElement 的 .hidden 不会反射到属性，必须显式增删 attribute
+    if (dark) {
+      iconSun.setAttribute("hidden", "");
+      iconMoon.removeAttribute("hidden");
+    } else {
+      iconMoon.setAttribute("hidden", "");
+      iconSun.removeAttribute("hidden");
+    }
+    themeBtn.setAttribute("aria-label", dark ? "切换浅色模式" : "切换深色模式");
+    themeBtn.title = themeBtn.getAttribute("aria-label");
+  }
+
+  var saved = null;
+  try { saved = localStorage.getItem("medq-theme-v2"); } catch (e) { saved = null; }
+
+  // ?theme=dark 便于评审和截图
+  var forced = null;
+  try { forced = new URLSearchParams(location.search).get("theme"); } catch (e) { forced = null; }
+  applyTheme((forced === "dark" || forced === "light") ? forced : (saved === "dark" ? "dark" : "light"));
+
+  themeBtn.addEventListener("click", function () {
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem("medq-theme-v2", next); } catch (e) { /* 隐私模式忽略 */ }
+  });
+
+  /* ---------- 2. 历史记录 ---------- */
+  var historyBtn = document.getElementById("historyBtn");
+  var historyPop = document.getElementById("historyPop");
+
+  function closeHistory() {
+    historyPop.hidden = true;
+    historyBtn.setAttribute("aria-expanded", "false");
+  }
+
+  historyBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    var open = historyPop.hidden;
+    historyPop.hidden = !open;
+    historyBtn.setAttribute("aria-expanded", String(open));
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!historyPop.hidden && !historyPop.contains(e.target)) closeHistory();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !historyPop.hidden) closeHistory();
+  });
+
+  /* ---------- 3. 折叠面板 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-toggle]"), function (btn) {
+    var panel = document.getElementById(btn.getAttribute("data-toggle"));
+    var label = btn.querySelector(".act-label");
+    var openText = label.textContent;
+    var closeText = openText.indexOf("明细") > -1 ? "收起明细数据" : "收起 SQL";
+
+    btn.addEventListener("click", function () {
+      var open = btn.getAttribute("aria-expanded") !== "true";
+      btn.setAttribute("aria-expanded", String(open));
+      panel.hidden = !open;
+      label.textContent = open ? closeText : openText;
+    });
+  });
+
+  /* ---------- 4. SQL 高亮（从 textContent 重绘，幂等） ---------- */
+  var KEYWORDS = /^(SELECT|FROM|WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|AND|OR|NOT|AS|DESC|ASC|DISTINCT|INTERVAL|ON|IN|LIKE)$/i;
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function highlight(codeEl) {
+    var raw = codeEl.textContent;
+    var out = "";
+    var i = 0;
+
+    while (i < raw.length) {
+      var ch = raw[i];
+
+      if (ch === "'") {
+        var end = raw.indexOf("'", i + 1);
+        if (end === -1) end = raw.length - 1;
+        out += '<span class="s">' + escapeHtml(raw.slice(i, end + 1)) + "</span>";
+        i = end + 1;
+        continue;
+      }
+
+      if (/[0-9]/.test(ch)) {
+        var j = i;
+        while (j < raw.length && /[0-9.]/.test(raw[j])) j++;
+        out += '<span class="n">' + raw.slice(i, j) + "</span>";
+        i = j;
+        continue;
+      }
+
+      if (/[A-Za-z_]/.test(ch)) {
+        var k = i;
+        while (k < raw.length && /[A-Za-z_]/.test(raw[k])) k++;
+        var word = raw.slice(i, k);
+
+        // GROUP BY / ORDER BY 这类两词关键字
+        var two = raw.slice(i, k + 4);
+        var m = two.match(/^([A-Za-z_]+)\s+(BY)\b/i);
+        if (m && KEYWORDS.test(m[1] + " " + m[2])) {
+          var combined = m[1] + " " + m[2];
+          out += '<span class="k">' + combined + "</span>";
+          i += combined.length;
+          continue;
+        }
+
+        if (KEYWORDS.test(word)) out += '<span class="k">' + word + "</span>";
+        else if (raw[k] === "(") out += '<span class="f">' + word + "</span>";
+        else out += escapeHtml(word);
+
+        i = k;
+        continue;
+      }
+
+      out += escapeHtml(ch);
+      i++;
+    }
+
+    codeEl.innerHTML = out;
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("pre.sql code"), highlight);
+
+  /* ---------- 5. 复制 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var target = document.getElementById(btn.getAttribute("data-copy"));
+      if (!target) return;
+
+      var done = function () {
+        var original = btn.getAttribute("data-label-original") || btn.innerHTML;
+        btn.setAttribute("data-label-original", original);
+        btn.textContent = "已复制";
+        setTimeout(function () {
+          btn.innerHTML = btn.getAttribute("data-label-original");
+        }, 1500);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(target.textContent).then(done, done);
+      } else {
+        done();
+      }
+    });
+  });
+
+  /* ---------- 6. 输入框自适应 ---------- */
+  var input = document.getElementById("askInput");
+  var form = document.getElementById("askForm");
+
+  function autosize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 176) + "px";
+  }
+
+  input.addEventListener("input", autosize);
+  autosize();
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  // 静态稿：发送只做视觉反馈
+  form.addEventListener("submit", function () {
+    if (!input.value.trim()) { input.focus(); return; }
+    var btn = form.querySelector(".send");
+    btn.style.opacity = ".45";
+    setTimeout(function () { btn.style.opacity = ""; }, 600);
+  });
+})();
+</script>
+</body>
+</html>

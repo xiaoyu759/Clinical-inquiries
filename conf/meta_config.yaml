@@ -1,0 +1,71 @@
+# =============================================================================
+# 元数据知识库配置（模板）
+# -----------------------------------------------------------------------------
+# 本文件描述「权威元数据在哪、召回索引叫什么、哪些表允许进 SQL 上下文」。
+# 与 app_config.yaml 的分工：
+#   app_config.yaml -> 基础设施连接与运行时参数
+#   meta_config.yaml -> 领域知识（表/字段/指标/取值的白名单与索引命名）
+# 修改本文件后需重建知识库：uv run python -m app.scripts.build_meta_kb
+# =============================================================================
+
+meta:
+  version: "0.1.0"
+  business_db: "hospital_dw"     # 与 app_config.mysql.database 指向同一个库
+  description: "医院运营指标元数据（门诊 / 住院 / 药品）"
+
+# --- 召回索引命名 -------------------------------------------------------------
+collections:
+  qdrant:
+    fields: "meta_fields"          # 字段语义集合，向量维度 = embedding.dimension
+    metrics: "meta_metrics"        # 指标语义集合
+  elasticsearch:
+    values: "meta_values"          # 字段取值全文索引（字段名/取值/别名）
+
+# --- 权威元数据来源表（MySQL）-------------------------------------------------
+source:
+  metric_table: "meta_metric"
+  field_table: "meta_field"
+  value_table: "meta_value"
+
+# --- 表白名单 -----------------------------------------------------------------
+# build_context 只能从这里挑表；模型输出白名单外的表 -> validate_sql 判定失败。
+# 两种写法可混用：纯字符串，或 {name, comment}（comment 会写进上下文的【表信息】）。
+# TODO: 按实际数仓替换为真实表名。
+whitelist:
+  tables:
+    - name: "dwd_outpatient_visit"     # 门诊就诊明细
+      comment: "门诊就诊明细"
+    - name: "dws_dept_monthly_ops"     # 科室月度运营汇总
+      comment: "科室月度运营汇总"
+    - name: "dwd_inpatient_discharge"  # 住院出院明细
+      comment: "住院出院明细"
+    - name: "dwd_drug_revenue"         # 药品收入明细
+      comment: "药品收入明细"
+  exclude_prefixes:
+    - "tmp_"
+    - "bak_"
+    - "ods_raw_"
+
+# --- 指标口径规则 -------------------------------------------------------------
+metric_rules:
+  require_caliber: true            # 指标无口径说明则不允许进入上下文
+  check_caliber: true              # 生成 SQL 后比对登记口径：只追加 warnings，不阻断（线上可关）
+  default_time_field: "stat_date"  # 相对时间表达默认落到该字段
+  supported_grains:
+    - "day"
+    - "month"
+    - "quarter"
+    - "year"
+
+# --- 相对时间词归一 -----------------------------------------------------------
+# extract_keywords 归一后交给 SQL 生成，避免模型自行编造日期字面量。
+time:
+  timezone: "Asia/Shanghai"
+  relative_terms:
+    "今天": "CURDATE()"
+    "昨天": "DATE_SUB(CURDATE(), INTERVAL 1 DAY)"
+    "本月": "DATE_FORMAT(CURDATE(), '%Y-%m-01')"
+    "上个月": "DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01')"
+    "本季度": "MAKEDATE(YEAR(CURDATE()), 1) + INTERVAL QUARTER(CURDATE()) QUARTER - INTERVAL 1 QUARTER"
+    "今年": "MAKEDATE(YEAR(CURDATE()), 1)"
+    "去年同期": "MAKEDATE(YEAR(CURDATE()) - 1, 1)"

@@ -1,0 +1,114 @@
+# =============================================================================
+# 医数通 · 本地基础设施（MySQL / Qdrant / Elasticsearch / TEI）
+# -----------------------------------------------------------------------------
+# 一键启动： docker compose up -d
+# 查看状态： docker compose ps
+# 首次启动后（等 MySQL healthy）：
+#   python -m app.scripts.init_meta_db      # 建表 + 写入示例元数据
+#   python -m app.scripts.build_meta_kb     # MySQL -> Qdrant / ES
+# 停止（保留数据）： docker compose down
+# 停止并清空数据：   docker compose down -v      # 会删除所有卷，慎用
+# =============================================================================
+
+name: medq
+
+services:
+  # --- 数仓 + 元数据（权威数据源）--------------------------------------------
+  mysql:
+    image: mysql:8.4
+    container_name: medq-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    environment:
+      # 必填：docker compose up 会读同目录的 .env；未设置时直接报错而不是起一个弱口令实例
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env (same as MEDQ_MYSQL__PASSWORD)}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-hospital_dw}
+      TZ: Asia/Shanghai
+    ports:
+      # 宿主机 3306 常被本机 MySQL 占用，这里用 3307；容器内仍是 3306
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 建表脚本仅在「数据目录为空」的首次启动时执行；已有卷不会重跑。
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # 加固：增加 sh -c 包裹，确保环境变量在 Windows 下能被正确解析
+      test: ["CMD-SHELL", "sh -c 'mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # --- 向量检索（字段 / 指标）------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: medq-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"   # HTTP / Dashboard: http://localhost:6333/dashboard
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  # --- 全文检索（字段取值）---------------------------------------------------
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: medq-elasticsearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+      TZ: Asia/Shanghai
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  # --- Embedding 服务（TEI，bge-large-zh-v1.5，1024 维）----------------------
+  tei:
+    # 必须 >= 1.8.2：1.7.x ~ 1.8.1 的 Intel MKL 链接是坏的，CPU 上走 candle 后端
+    # 会刷 "Intel MKL ERROR: Parameter 13 ... SGEMM" 并 SIGSEGV(exit 139)。
+    # 详见 https://github.com/huggingface/text-embeddings-inference/issues/636
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
+    container_name: medq-tei
+    restart: unless-stopped
+    command:
+      - --model-id
+      - /data/bge-large-zh-v1.5
+      - --port
+      - "80"
+      - --auto-truncate          # 超长文本截断而非报错，避免一条脏数据打挂整批 embedding
+      - --max-client-batch-size
+      # 必须与 conf/app_config.yaml 的 embedding.batch_size 一致；
+      # 单请求 inputs 超过该值 TEI 直接 422，客户端不会自动拆分超大批次
+      - "32"
+    environment:
+      # 模型已挂在本地目录，正常情况下不会触发下载；保留镜像配置仅作兜底
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://hf-mirror.com}
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+    ports:
+      - "8080:80"
+    volumes:
+      # 模型必须放在这里（safetensors/onnx 或 pytorch_model.bin 均可），
+      # 不让容器自己去 HF 下：走镜像站下载会因缺少 Content-Range 响应头失败
+      - ./docker/models/bge-large-zh-v1.5:/data/bge-large-zh-v1.5:ro
+
+volumes:
+  mysql-data:
+  qdrant-data:
+  es-data:

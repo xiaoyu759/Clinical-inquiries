@@ -1,0 +1,106 @@
+# =============================================================================
+# 应用运行时配置（模板）
+# -----------------------------------------------------------------------------
+# 规则：
+#   1. 本文件只放「非敏感默认值」：端口、超时、并发、top_k 等。
+#   2. 口令 / API Key / 连接地址一律用 <UPPER_SNAKE> 占位符，真实值走环境变量
+#      或本地 .env（.env 不提交）。覆盖方式：MEDQ_MYSQL__PASSWORD=xxx
+#   3. 禁止在此出现任何真实凭据。
+#
+# 优先级：显式传参 > 环境变量(MEDQ_) > .env > 本文件
+# =============================================================================
+
+app:
+  name: "medical-query-agent"
+  env: "dev"                # dev | test | prod
+  debug: true
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  sse_heartbeat_seconds: 15   # SSE 空闲心跳，防中间层断流
+  sse_deadline_seconds: 60    # 单次问数总时限：超时下发 error 事件后正常结束流，不硬断连接
+  cors_origins:
+    - "http://localhost:5173"
+
+logging:
+  level: "INFO"
+  dir: "logs"
+  rotation: "20 MB"
+  retention: "14 days"
+  enqueue: true               # loguru 异步写入，避免阻塞事件循环
+
+# --- 元数据库 / 教学数仓 ------------------------------------------------------
+mysql:
+  host: "127.0.0.1"
+  port: 3307                 # 宿主机 3306 常被本机 MySQL 占用，容器映射到 3307
+  user: "root"
+  password: "<MYSQL_PASSWORD>"   # 真实值走 .env 的 MEDQ_MYSQL__PASSWORD，勿写死在此
+  database: "hospital_dw"
+  pool_size: 10
+  max_overflow: 20
+  pool_recycle: 1800          # 秒，规避 MySQL wait_timeout 断连
+  echo: false
+
+# --- 向量检索 -----------------------------------------------------------------
+qdrant:
+  host: "127.0.0.1"
+  http_port: 6333
+  grpc_port: 6334
+  prefer_grpc: true
+  api_key: "<QDRANT_API_KEY>"  # 本地无鉴权时置空字符串 ""
+  timeout_seconds: 10
+
+# --- 全文检索 -----------------------------------------------------------------
+elasticsearch:
+  hosts:
+    - "http://127.0.0.1:9200"
+  username: "<ES_USERNAME>"
+  password: "<ES_PASSWORD>"
+  timeout_seconds: 10
+  max_retries: 2
+
+# --- Embedding（TEI）----------------------------------------------------------
+embedding:
+  base_url: "http://127.0.0.1:8080"
+  model: "BAAI/bge-large-zh-v1.5"
+  dimension: 1024              # 必须与 Qdrant collection 的向量维度一致
+  batch_size: 32
+  timeout_seconds: 30
+
+# --- 模型接入（OpenAI 兼容接口）-----------------------------------------------
+llm:
+  chat:                        # SQL 生成 / 校验 / 修正：要稳，temperature 固定 0
+    base_url: "<OPENAI_COMPATIBLE_BASE_URL>"
+    api_key: "<LLM_API_KEY>"
+    model: "<CHAT_MODEL_NAME>"
+    temperature: 0.0
+    max_tokens: 2048
+    timeout_seconds: 60
+  fast:                        # 关键词抽取：轻量模型即可
+    base_url: "<OPENAI_COMPATIBLE_BASE_URL>"
+    api_key: "<LLM_API_KEY>"
+    model: "<FAST_MODEL_NAME>"
+    temperature: 0.0
+    # 推理型模型（qwen 系列、deepseek-reasoner 等）的思维链也计入 max_tokens：
+    # 实测 fast=512 时约 40% 的请求思维链吃满、正文为空（finish_reason=length），
+    # 关键词抽取静默降级成空 -> 召回全空 -> 最终报「上下文为空」。别压这个值。
+    max_tokens: 2048
+    timeout_seconds: 30
+
+# --- 召回参数 -----------------------------------------------------------------
+retrieval:
+  field_top_k: 8
+  metric_top_k: 6
+  value_top_k: 10
+  score_threshold: 0.35
+
+# --- 问数 Agent ---------------------------------------------------------------
+agent:
+  sql_loop:
+    max_retries: 2             # validate_sql ⇄ fix_sql 最大回环次数，写入 state["sql_loop"]
+  query_timeout_seconds: 30
+  max_result_rows: 1000        # 超出行数在 execute_sql 中截断并标记 truncated
+
+# 说明：SQL 安全约束（仅 SELECT、强制 EXPLAIN）刻意不做配置项，
+# 避免出现「改配置即可放宽」的路径，见 CLAUDE.md「SQL 安全」。
